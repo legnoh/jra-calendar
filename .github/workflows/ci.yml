@@ -10,6 +10,7 @@ on:
     - cron: '0 0 * * *'
 
 permissions:
+  actions: read
   contents: write
   deployments: write
   statuses: write
@@ -29,16 +30,74 @@ jobs:
     - name: Install dependencies
       run: uv sync --frozen
 
+    - name: Run offline tests
+      run: uv run --frozen python -m unittest discover -s tests
+
+    - name: Find the last successful main artifact
+      id: previous
+      uses: actions/github-script@v9
+      with:
+        script: |
+          const repo = context.repo;
+          const {data} = await github.rest.actions.listWorkflowRuns({
+            ...repo, workflow_id: 'ci.yml', branch: 'main', status: 'success', per_page: 20
+          });
+          for (const run of data.workflow_runs) {
+            if (run.event === 'pull_request' || run.head_repository?.id !== run.repository.id) continue;
+            const {data: artifacts} = await github.rest.actions.listWorkflowRunArtifacts({
+              ...repo, run_id: run.id, name: 'dist'
+            });
+            if (artifacts.artifacts.some(artifact => artifact.name === 'dist' && !artifact.expired)) {
+              core.setOutput('run-id', String(run.id));
+              return;
+            }
+          }
+          core.info('No retained dist artifact found from a successful main run');
+
+    - name: Download previous dist
+      if: steps.previous.outputs.run-id != ''
+      uses: actions/download-artifact@v8
+      with:
+        name: dist
+        run-id: ${{ steps.previous.outputs.run-id }}
+        github-token: ${{ github.token }}
+        path: ${{ runner.temp }}/nar-history-${{ github.run_id }}-${{ github.run_attempt }}
+
+    - name: Select previous NAR JSON
+      id: nar-history
+      env:
+        HISTORY_DIR: ${{ runner.temp }}/nar-history-${{ github.run_id }}-${{ github.run_attempt }}
+        PREVIOUS_RUN: ${{ steps.previous.outputs.run-id }}
+      run: |
+        set -eu
+        mkdir -p "$HISTORY_DIR"
+        file="$HISTORY_DIR/graderaces_dirtgrade.json"
+        if [ -z "$PREVIOUS_RUN" ]; then
+          # Bootstrap after artifact expiry without overwriting a known-good feed.
+          if ! curl -fsSL --max-time 30 https://jra.event.lkj.io/graderaces_dirtgrade.json -o "$file"; then
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+              echo "::warning::No previous NAR JSON; this PR build will not publish."
+              exit 0
+            fi
+            echo "::error::No previous NAR JSON; refusing to publish without history."
+            exit 1
+          fi
+        fi
+        test -s "$file"
+        echo "path=$file" >> "$GITHUB_OUTPUT"
+
     - name: Execute
       run: uv run main.py
       env:
         TZ: Asia/Tokyo
+        NAR_PREVIOUS_JSON: ${{ steps.nar-history.outputs.path }}
     
     - name: Upload artifact
       uses: actions/upload-artifact@v7
       with:
         name: dist
         path: dist
+        if-no-files-found: error
 
     - name: Deploy to Netlify
       if: github.event_name != 'pull_request'
