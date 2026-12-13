@@ -1,4 +1,4 @@
-import datetime,locale,logging,re,unicodedata,urllib,zoneinfo
+import datetime,logging,re,unicodedata,urllib,zoneinfo
 import modules.bsclient as bsc
 import requests
 from modules.dataclass import GradeRace, LocationName
@@ -25,7 +25,6 @@ def get_calendar_active_years() -> list[int]:
     return years
 
 def get_grade_races_by_year(year:int, history: RaceTimes | None = None) -> list[GradeRace]:
-    locale.setlocale(locale.LC_TIME, 'ja_JP.UTF-8')
     now = datetime.datetime.now(ORIGIN_TZ)
     grade_races:list[GradeRace] = []
 
@@ -41,7 +40,7 @@ def get_grade_races_by_year(year:int, history: RaceTimes | None = None) -> list[
 
         meta = race.select("p")
         location = LocationName(meta[1].text.split(' ')[0].strip())
-        meta_start_at = f"{year}年{meta[0].text.replace("祝", "").replace("休", "").replace("振", "")}"
+        meta_start_at = f"{year}年{meta[0].text.split('(')[0].strip()}"
 
         if LOCATIONS_INFO[location].keibago_babacode != None:
             race_data = GradeRace(
@@ -49,7 +48,7 @@ def get_grade_races_by_year(year:int, history: RaceTimes | None = None) -> list[
                 name=race.select_one("h4").text.replace("ステークス", "S").replace("カップ", "C"),
                 detail=race.select_one("h4").text,
                 grade=race.select_one("h4").get("class")[0].capitalize(),
-                start_at=datetime.datetime.strptime(meta_start_at, "%Y年%m月%d日(%a)").replace(tzinfo=ORIGIN_TZ),
+                start_at=datetime.datetime.strptime(meta_start_at, "%Y年%m月%d日").replace(tzinfo=ORIGIN_TZ),
                 special_url=special_url,
             )
             grade_races.append(race_data)
