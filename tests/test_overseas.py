@@ -1,11 +1,34 @@
 import unittest
-from datetime import datetime
+from datetime import date, datetime
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
 
-from modules.overseas import get_start_time
+from modules.overseas import get_grade_races_by_year, get_start_time
+
+
+class GetGradeRacesByYearTests(unittest.TestCase):
+    def test_parses_race_date_without_japanese_locale(self):
+        soup = BeautifulSoup(
+            """
+            <div id="contentsBody"><div class="race_list mt30">
+              <div></div><div><table><tbody><tr>
+                <td>2099年1月2日（金曜）</td><td>シャティン</td>
+                <td>テストカップ（G1）</td><td></td><td></td>
+              </tr></tbody></table></div>
+            </div></div>
+            """,
+            "html.parser",
+        )
+
+        with patch("modules.overseas.bsc.get_soup", return_value=soup):
+            races = get_grade_races_by_year(2099)
+
+        self.assertEqual(len(races), 1)
+        self.assertEqual(races[0].start_at, date(2099, 1, 2))
+        self.assertEqual(races[0].end_at, date(2099, 1, 3))
+        self.assertEqual(races[0].name, "テストC")
 
 
 class GetStartTimeTests(unittest.TestCase):
