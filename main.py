@@ -5,11 +5,15 @@ import modules.overseas as overseas
 import modules.ical as jraIcal
 import modules.json as jraJson
 from icalendar import Calendar
+from modules.nar_history import load_nar_history
 
 log_format = '%(asctime)s[%(filename)s:%(lineno)d][%(levelname)s] %(message)s'
 logging.basicConfig(format=log_format, datefmt='%Y-%m-%d %H:%M:%S%z', level=logging.INFO)
 
 if __name__ == '__main__':
+
+    nar_history = load_nar_history(os.environ.get("NAR_PREVIOUS_JSON"))
+    logging.info("Loaded %d previous NAR start times", len(nar_history))
 
     jra_grade_races = []
     dirt_grade_races = []
@@ -41,7 +45,7 @@ if __name__ == '__main__':
     ## get all NAR grade race in all active year
     logging.info("## Get all Dirt grade race in all active year")
     for year in years:
-        dirt_grade_races = dirt_grade_races + nar.get_grade_races_by_year(year)
+        dirt_grade_races = dirt_grade_races + nar.get_grade_races_by_year(year, nar_history)
     
     logging.info("# OVERSEAS")
 

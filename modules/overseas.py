@@ -1,6 +1,5 @@
 import logging,re,urllib,zoneinfo
 import modules.bsclient as bsc
-import locale
 from datetime import datetime, timedelta, date
 from zoneinfo import ZoneInfo
 from modules.dataclass import GradeRace, LocationName
@@ -33,7 +32,6 @@ def get_calendar_active_years() -> list[int]:
 
 def get_grade_races_by_year(year:int) -> list:
 
-    locale.setlocale(locale.LC_TIME, 'ja_JP.UTF-8')
     overseas_races = []
     now = datetime.now(ORIGIN_TZ)
 

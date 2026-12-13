@@ -1,9 +1,10 @@
-import datetime,locale,logging,re,unicodedata,urllib,zoneinfo
+import datetime,logging,re,unicodedata,urllib,zoneinfo
 import modules.bsclient as bsc
 import requests
 from modules.dataclass import GradeRace, LocationName
 from modules.locations import LOCATIONS_INFO
 from modules.netkeiba import get_netkeiba_url
+from modules.nar_history import RaceTimes, race_key
 from modules.youtube import get_upcoming_streams
 
 NETKEIBA_SCHEDULE_URL = "https://nar.netkeiba.com/top/schedule.html"
@@ -23,8 +24,7 @@ def get_calendar_active_years() -> list[int]:
     years = sorted(set(re.findall(r"20\d{2}", resp.text)))
     return years
 
-def get_grade_races_by_year(year:int) -> list[GradeRace]:
-    locale.setlocale(locale.LC_TIME, 'ja_JP.UTF-8')
+def get_grade_races_by_year(year:int, history: RaceTimes | None = None) -> list[GradeRace]:
     now = datetime.datetime.now(ORIGIN_TZ)
     grade_races:list[GradeRace] = []
 
@@ -40,7 +40,7 @@ def get_grade_races_by_year(year:int) -> list[GradeRace]:
 
         meta = race.select("p")
         location = LocationName(meta[1].text.split(' ')[0].strip())
-        meta_start_at = f"{year}年{meta[0].text.replace("祝", "").replace("休", "").replace("振", "")}"
+        meta_start_at = f"{year}年{meta[0].text.split('(')[0].strip()}"
 
         if LOCATIONS_INFO[location].keibago_babacode != None:
             race_data = GradeRace(
@@ -48,15 +48,13 @@ def get_grade_races_by_year(year:int) -> list[GradeRace]:
                 name=race.select_one("h4").text.replace("ステークス", "S").replace("カップ", "C"),
                 detail=race.select_one("h4").text,
                 grade=race.select_one("h4").get("class")[0].capitalize(),
-                start_at=datetime.datetime.strptime(meta_start_at, "%Y年%m月%d日(%a)").replace(tzinfo=ORIGIN_TZ),
+                start_at=datetime.datetime.strptime(meta_start_at, "%Y年%m月%d日").replace(tzinfo=ORIGIN_TZ),
                 special_url=special_url,
             )
             grade_races.append(race_data)
 
     for race_data in grade_races:
-
-        if (race_data.start_at - now).days < 5:
-            race_data.start_at, race_data.race_number = get_start_time_and_race_number(race_data.detail, race_data.start_at, race_data.festival_location)
+        enrich_race_time(race_data, now.date(), history or {})
 
         # 過去のレースの場合はアーカイブURLを追加する
         if race_data.start_at.date() < now.date():
@@ -88,6 +86,21 @@ def get_grade_races_by_year(year:int) -> list[GradeRace]:
         logging.info(f"### {race_data.start_at}: {race_data.detail}")
     return grade_races
 
+def enrich_race_time(race: GradeRace, today: datetime.date, history: RaceTimes) -> None:
+    scheduled = race.start_at  # The annual list provides a Tokyo datetime at midnight.
+    day = scheduled.date()
+    previous = history.get(race_key(day, race.festival_location, race.detail))
+    if previous is not None:
+        race.start_at, race.race_number = previous
+
+    if -1 <= (day - today).days <= 5:
+        start, number = get_start_time_and_race_number(
+            race.detail, scheduled, race.festival_location
+        )
+        if number is not None:
+            race.start_at, race.race_number = start, number
+
+
 def get_start_time_and_race_number(name:str, date:datetime.datetime, location:LocationName):
 
     soup = bsc.get_soup("{u}?k_raceDate={y}%2f{m}%2f{d}&k_babaCode={b}".format(
@@ -98,13 +111,19 @@ def get_start_time_and_race_number(name:str, date:datetime.datetime, location:Lo
         d=date.strftime("%d"),
     ))
 
+    if soup is None:
+        return date, None
+
     races = soup.select("section.raceTable > table > tbody > tr.data")
 
     for race in races:
         race_data = race.select("td")
-        if name in unicodedata.normalize('NFKC', race_data[4].text):
-            hour_str, minute_str = race_data[1].text.split(':')
-            date = date.replace(hour=int(hour_str), minute=int(minute_str))
-            race_number = int(race_data[0].text.replace("R", ""))
-            return date, race_number
+        if len(race_data) >= 5 and name in unicodedata.normalize('NFKC', race_data[4].text):
+            try:
+                hour_str, minute_str = race_data[1].text.strip().split(":")
+                start = date.replace(hour=int(hour_str), minute=int(minute_str))
+                race_number = int(race_data[0].text.strip().removesuffix("R"))
+            except ValueError:
+                return date, None
+            return start, race_number
     return date, None
