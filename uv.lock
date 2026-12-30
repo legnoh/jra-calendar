@@ -73,7 +73,7 @@ requires-dist = [
     { name = "icalendar", specifier = ">=7.3.3" },
     { name = "requests", specifier = ">=2.34.2" },
     { name = "typing-extensions", specifier = ">=4.16.0" },
-    { name = "yt-dlp", specifier = ">=2026.12.6" },
+    { name = "yt-dlp", specifier = ">=2026.12.12" },
 ]
 
 [[package]]
